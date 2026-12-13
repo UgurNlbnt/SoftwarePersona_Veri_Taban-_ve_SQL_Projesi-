@@ -1,0 +1,57 @@
+name: NovaStore SQL Server testi
+on:
+  push:
+    paths: ['*.sql', '.github/workflows/sql.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: windows-2022
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - name: Kurulum, raporlar ve yedek kontrolü
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+          SqlLocalDB start MSSQLLocalDB
+          New-Item -ItemType Directory -Force C:\Yedek | Out-Null
+          $db = [System.Data.SqlClient.SqlConnection]::new('Server=(localdb)\MSSQLLocalDB;Integrated Security=true;Database=master')
+          $db.Open()
+          $cmd = $db.CreateCommand()
+          $sql = Get-Content 'UgurNalbant_NovaStore_Proje.sql' -Raw -Encoding UTF8
+          foreach ($batch in ($sql -split '(?m)^GO\s*$')) {
+            if (!$batch.Trim()) { continue }
+            $cmd.CommandText = $batch
+            $set = New-Object System.Data.DataSet
+            $adapter = [System.Data.SqlClient.SqlDataAdapter]::new($cmd)
+            [void]$adapter.Fill($set)
+            foreach ($t in $set.Tables) {
+              Write-Output ('COLUMNS ' + ($t.Columns.ColumnName -join '|'))
+              foreach ($row in $t.Rows) { Write-Output ('ROW ' + ($row.ItemArray -join '|')) }
+            }
+          }
+          $cmd.CommandText = @"
+          SELECT @@VERSION, GETDATE();
+          SELECT * FROM dbo.Categories ORDER BY CategoryID;
+          SELECT * FROM dbo.Customers ORDER BY CustomerID;
+          SELECT * FROM dbo.Products ORDER BY ProductID;
+          SELECT * FROM dbo.Orders ORDER BY OrderID;
+          SELECT * FROM dbo.OrderDetails ORDER BY DetailID;
+          IF (SELECT COUNT(*) FROM dbo.vw_SiparisOzet) <> 18 THROW 50001, 'Detay sayisi hatali', 1;
+          IF (SELECT COUNT(*) FROM dbo.Products WHERE Stock < 20) <> 7 THROW 50002, 'Stok raporu hatali', 1;
+          IF EXISTS (SELECT o.OrderID FROM dbo.Orders o LEFT JOIN dbo.OrderDetails d ON d.OrderID=o.OrderID
+            LEFT JOIN dbo.Products p ON p.ProductID=d.ProductID GROUP BY o.OrderID, o.TotalAmount
+            HAVING COUNT(d.DetailID)=0 OR SUM(p.Price*d.Quantity)<>o.TotalAmount)
+            THROW 50003, 'Siparis toplami hatali', 1;
+          RESTORE VERIFYONLY FROM DISK = N'C:\Yedek\NovaStoreDB.bak' WITH CHECKSUM;
+          "@
+          $set = New-Object System.Data.DataSet
+          [void]([System.Data.SqlClient.SqlDataAdapter]::new($cmd)).Fill($set)
+          foreach ($t in $set.Tables) {
+            Write-Output ('COLUMNS ' + ($t.Columns.ColumnName -join '|'))
+            foreach ($row in $t.Rows) { Write-Output ('ROW ' + ($row.ItemArray -join '|')) }
+          }
+          $db.Close()
