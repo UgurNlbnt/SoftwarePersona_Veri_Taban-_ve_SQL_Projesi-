@@ -10,7 +10,7 @@ jobs:
     runs-on: windows-2022
     timeout-minutes: 6
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - name: Kurulum, raporlar ve yedek kontrolü
         shell: powershell
         run: |
