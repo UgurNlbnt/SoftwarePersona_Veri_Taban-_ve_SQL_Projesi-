@@ -1,0 +1,1 @@
+# SoftwarePersona_Veri_Taban-_ve_SQL_Projesi-
